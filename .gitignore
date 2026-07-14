@@ -1,0 +1,6 @@
+.env
+.env.test
+node_modules/
+__pycache__/
+.DS_Store
+*.log

@@ -1,0 +1,73 @@
+services:
+  ollama:
+    image: ollama/ollama:latest
+    container_name: ollama
+    restart: always
+    volumes:
+      - ollama_data:/root/.ollama
+    networks:
+      - ollama-network
+    # Optional: GPU support
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: all
+    #           capabilities: [gpu]
+
+  openresty:
+    image: openresty/openresty:alpine
+    container_name: openresty
+    restart: always
+    ports:
+      - "8080:80"
+    environment:
+      - API_KEY=${API_KEY}
+    volumes:
+      - ./nginx.conf:/usr/local/openresty/nginx/conf/nginx.conf:ro
+    depends_on:
+      - ollama
+    networks:
+      - ollama-network
+
+  # Cloudflare Quick Tunnel
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    container_name: cloudflared
+    restart: always
+    command: tunnel --url http://openresty:80
+    depends_on:
+      - openresty
+    networks:
+      - ollama-network
+
+  # Helper service to ensure the model is pulled automatically
+  model-puller:
+    image: curlimages/curl:latest
+    container_name: model-puller
+    depends_on:
+      - ollama
+    networks:
+      - ollama-network
+    entrypoint: [ "/bin/sh", "-c" ]
+    command:
+      - |
+        echo "Waiting for Ollama to start..."
+        while ! curl -s http://ollama:11434/api/tags > /dev/null; do
+          sleep 2
+        done
+        echo "Checking if granite3.3:2b is already pulled..."
+        if ! curl -s http://ollama:11434/api/tags | grep -q "granite3.3:2b"; then
+          echo "Pulling granite3.3:2b model (this may take a while)..."
+          curl -X POST http://ollama:11434/api/pull -d '{"name": "granite3.3:2b"}'
+        else
+          echo "Model granite3.3:2b already exists."
+        fi
+
+networks:
+  ollama-network:
+    driver: bridge
+
+volumes:
+  ollama_data:
